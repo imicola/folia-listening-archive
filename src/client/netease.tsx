@@ -1,6 +1,6 @@
 import {useSessionState} from './session';
 import React,{useEffect,useRef,useState} from 'react';
-import {cloudGroups,type CloudGroup,type CloudKind,type CloudService,type CloudState,type CloudScope,type Metric,type CloudConfig} from '../core/netease';
+import {durationCandidates,selectDurationField,cloudGroups,type CloudGroup,type CloudKind,type CloudService,type CloudState,type CloudScope,type Metric,type CloudConfig} from '../core/netease';
 import type {Theme} from './host';
 import {Icon,Modal} from './detail';
 import {durationText} from './charts';
@@ -47,7 +47,20 @@ export function CloudArchive({service,theme,sourceControl,preview,low}:{service:
    {error&&<p role="alert" className="ribbon-error">{error}</p>}
    <details className="cloud-help"><summary>连接方式与兼容性</summary><p>通过官方账号接口和实验性平台读取接口接入，仅申请网易云读取权限。凭据由宿主管理；模组不接触 Cookie、Token 或本机端口。本包需要 Folium 1.7，旧稳定版请继续使用听歌档案 v1.2.4。请求支持超时和取消；换号会清除旧账号云端快照。实验接口返回结构可能随 Folia 更新变化。</p></details>
    {service.clear&&<div className="cloud-help"><button disabled={busy} onClick={()=>void task(()=>service.clear!())}>清除网易云快照（不影响本机档案）</button><p>仅清除模组保存的云端榜单、报告和单位映射，不会退出 Folia 的网易云登录。</p></div>}
-   {config&&(['total','week','month'] as Metric[]).some(m=>state?.reports[m]?.fields.length)&&<details className="cloud-help"><summary>时长报告字段与单位</summary><p>请根据接口实际返回和平台显示确认字段、单位；不确定时保留“未选择”。保存后才会显示为听歌时长。</p>{(['total','week','month'] as Metric[]).map(m=>{const r=state?.reports[m];if(!r?.fields.length)return null;return <div className="cloud-mapping" key={m}><strong>{metricLabels[m]}</strong><label>时长字段<select aria-label={`${metricLabels[m]}字段`} value={config.mappings[m]?.path||''} onChange={e=>setConfig({...config,mappings:{...config.mappings,[m]:e.target.value?{path:e.target.value,unit:config.mappings[m]?.unit||'seconds'}:undefined}})}><option value="">未选择</option>{r.fields.map(f=><option key={f.path} value={f.path}>{f.path} = {f.value}</option>)}</select></label><label>单位<select aria-label={`${metricLabels[m]}单位`} value={config.mappings[m]?.unit||'seconds'} onChange={e=>{const mapping=config.mappings[m];if(mapping)setConfig({...config,mappings:{...config.mappings,[m]:{...mapping,unit:e.target.value as 'seconds'|'minutes'|'milliseconds'}}})}}><option value="seconds">秒</option><option value="minutes">分钟</option><option value="milliseconds">毫秒</option></select></label></div>})}<div className="cloud-mapping-actions"><button className="primary-button" disabled={busy} onClick={()=>void task(()=>service.configure(config))}>保存确认的字段与单位</button></div></details>}
+   {config&&(['total','week','month'] as Metric[]).some(m=>state?.reports[m]?.fields.length)&&<details className="cloud-help"><summary>时长报告字段与单位</summary>
+    <p>已核对的主时长字段默认采用累计“秒”、周／月“分钟”。手动设置优先；切换字段需重新选择单位。时间戳、天数、次数和睡眠分项不代替总时长，未知字段不猜单位。</p>
+    {(['total','week','month'] as Metric[]).map(m=>{
+     const r=state?.reports[m];if(!r?.fields.length)return null;
+     const fields=durationCandidates(m,r.fields),mapping=config.mappings[m];
+     if(!fields.length)return <div className="cloud-mapping" key={m}><strong>{metricLabels[m]}</strong><p>平台未返回可识别的听歌时长字段；保持未知，不用时间戳、天数或次数代替。</p></div>;
+     const selected=fields.some(f=>f.path===mapping?.path)?mapping!.path:'';
+     return <div className="cloud-mapping" key={m}><strong>{metricLabels[m]}</strong>
+      <label>时长字段<select aria-label={metricLabels[m]+'字段'} value={selected} onChange={e=>setConfig({...config,mappings:{...config.mappings,[m]:selectDurationField(mapping,e.target.value)}})}><option value="">未选择</option>{fields.map(f=><option key={f.path} value={f.path}>{f.path} = {f.value}</option>)}</select></label>
+      <label>单位<select aria-label={metricLabels[m]+'单位'} disabled={!selected} value={mapping?.unit||''} onChange={e=>{if(mapping)setConfig({...config,mappings:{...config.mappings,[m]:{...mapping,unit:e.target.value?e.target.value as 'seconds'|'minutes'|'milliseconds':null}}})}}><option value="">请选择单位</option><option value="seconds">秒</option><option value="minutes">分钟</option><option value="milliseconds">毫秒</option></select></label>
+     </div>;
+    })}
+    <div className="cloud-mapping-actions"><button className="primary-button" disabled={busy||(['total','week','month'] as Metric[]).some(m=>!!config.mappings[m]&&!config.mappings[m]?.unit)} onClick={()=>void task(()=>service.configure(config))}>保存确认的字段与单位</button></div>
+   </details>}
   </Modal>}
  </div>;
 }
