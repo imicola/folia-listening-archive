@@ -1,5 +1,5 @@
 import {knownReportMapping,type CloudService,type CloudState,type Metric} from '../core/netease';
-import type {Folium} from './host';
+import {supportsFoliumCloud,type Folium} from './host';
 
 export type AccountState={providerId:string;status:'signed-in'|'signed-out'|'unknown';accountKey:string|null;user:{nickname:string}|null};
 export type PlatformService={describe(provider:string):{supported:boolean};request(provider:string,endpoint:string,params:Record<string,string|number>,options:{signal:AbortSignal}):Promise<{body:unknown;accountKey:string|null}>};
@@ -28,7 +28,7 @@ export function createFoliaCloud(f:CloudHost,options:{timeoutMs?:number}={}):Clo
  const emit=(state:CloudState)=>{if(!disposed)for(const listener of listeners)listener(state);return state};
  // Serialize writes with invalidation: an old in-flight RPC can never land after the clear.
  const serial=<T>(fn:()=>Promise<T>):Promise<T>=>{const result=queue.then(fn);queue=result.catch(()=>{});return result};
- const available=()=>f.host.folium.major===1&&f.host.folium.minor>=7&&typeof f.account?.getState==='function';
+ const available=()=>supportsFoliumCloud(f.host?.folium)&&typeof f.account?.getState==='function';
  const account=()=>{try{return available()?f.account!.getState('netease'):null}catch{return null}};
  const key=(state:AccountState|null)=>state?.status==='signed-in'&&typeof state.accountKey==='string'&&state.accountKey.length>0&&state.accountKey.length<=256?state.accountKey:null;
  const observe=()=>{
@@ -65,7 +65,7 @@ export function createFoliaCloud(f:CloudHost,options:{timeoutMs?:number}={}):Clo
   if(disposed)throw new ConnectionError('模组已停用');
   if(active)throw new ConnectionError('正在同步，请稍候或先取消');
   const profile=observe(),accountKey=key(profile);
-  if(!available())throw new ConnectionError('网易云档案需要 Folium 1.7（Limo 或更新版本）；旧稳定版请继续使用听歌档案 v1.2.4');
+  if(!available())throw new ConnectionError('网易云档案需要 Folium 1.7 或 Folium 2（Folia >=0.8.0）；旧稳定版请继续使用听歌档案 v1.2.4');
   if(!accountKey)throw new ConnectionError(profile?.status==='unknown'?'宿主尚未确认网易云登录状态，请稍后重试':errors['not-signed-in']);
   const op:Operation={accountKey,generation,controller:new AbortController()};active=op;
   try{await queue;check(op);return await fn(op)}finally{if(active===op)active=null}

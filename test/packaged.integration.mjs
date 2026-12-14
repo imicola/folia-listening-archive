@@ -11,6 +11,9 @@ for(const entry of ['client.mjs','index.cjs','analytics.cjs']){
  for(const forbidden of ['KineticPlayerDB','indexedDB','usePlaybackStore-','useAppViewStore-','KeyboardEvent','getNeteasePort','online_provider:','netease_cookie','MUSIC_U','window.electron','http://127.0.0.1:'])assert(!text.includes(forbidden),`${entry}: forbidden private dependency ${forbidden}`);
 }
 const manifest=JSON.parse(fs.readFileSync(path.join(packaged,'mod.json'),'utf8'));
+assert.equal(manifest.folium,2);
+assert.deepEqual(manifest.contexts,['main']);
+assert.equal(manifest.folia,'>=0.8.0');
 assert.deepEqual(manifest.experimental,['platform.raw']);
 assert.deepEqual(manifest.permissions.sort(),['filesystem.data','stageLayers','playback.control','platform.netease.read'].sort());
 assert.equal(manifest.version,JSON.parse(fs.readFileSync('package.json','utf8')).version);

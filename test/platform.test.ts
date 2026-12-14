@@ -4,12 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createFoliaCloud,type AccountState,type PlatformService} from '../src/client/netease-host';
+import {supportsFoliumCloud} from '../src/client/host';
 import {playCloudSongs} from '../src/client/cloud-playback';
 import {NeteaseStore} from '../src/main/netease';
 import type {CloudSong,CloudState} from '../src/core/netease';
 import type {Song} from '../src/core/model';
 const rank={code:200,weekData:[{playCount:7,song:{id:123,name:'Song',ar:[{id:1,name:'Artist'}],al:{id:1,name:'Album'}}}]};
-function harness(options:{minor?:number;timeoutMs?:number}={}){
+function harness(options:{major?:number;minor?:number;timeoutMs?:number}={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'archive-platform-')),store=new NeteaseStore(dir);
  let profile:AccountState={providerId:'netease',status:'signed-in',accountKey:'opaque-A',user:{nickname:'Fixture'}};
  let reply:PlatformService['request']=async(_p,endpoint)=>({accountKey:profile.accountKey,body:endpoint==='user_record'?rank:{code:200,data:{listenTime:60000}}});
@@ -20,7 +21,7 @@ function harness(options:{minor?:number;timeoutMs?:number}={}){
   const actions:Record<string,()=>unknown>={'netease.state':()=>store.get(),'netease.account':()=>store.account(args[0]),'netease.invalidate':()=>store.invalidate(),'netease.rank':()=>store.rank(args[0],args[1],args[2]),'netease.report':()=>store.report(args[0],args[1],args[2],args[3]),'netease.configure':()=>store.configure(args[0])};
   return actions[name]() as T;
  }};
- const host={host:{folium:{major:1,minor:options.minor??7}},events:{on:(_name:string,fn:typeof listener)=>{listener=fn;return()=>{listener=()=>{}}}},rpc,account:{getState:()=>profile},experimental:{'platform.raw':{describe:()=>({supported}),request:async(p:string,e:string,params:Record<string,string|number>,o:{signal:AbortSignal})=>{calls.push({endpoint:e,params,signal:o.signal});return reply(p,e,params,o)}}}};
+ const host={host:{folium:{major:options.major??2,minor:options.minor??2}},events:{on:(_name:string,fn:typeof listener)=>{listener=fn;return()=>{listener=()=>{}}}},rpc,account:{getState:()=>profile},experimental:{'platform.raw':{describe:()=>({supported}),request:async(p:string,e:string,params:Record<string,string|number>,o:{signal:AbortSignal})=>{calls.push({endpoint:e,params,signal:o.signal});return reply(p,e,params,o)}}}};
  const cloud=createFoliaCloud(host,{timeoutMs:options.timeoutMs??100});cloud.subscribe!(s=>events.push(s));
  return {dir,store,cloud,calls,rpcCalls,events,host,setAccount:(accountKey:string|null,status:AccountState['status']=accountKey?'signed-in':'signed-out',notify=true)=>{profile={...profile,accountKey,status};if(notify)listener(profile)},unsupported:()=>{supported=false},reply:(fn:typeof reply)=>{reply=fn},cleanup(){cloud.dispose();fs.rmSync(dir,{recursive:true,force:true})}};
 }
@@ -28,7 +29,17 @@ const tick=()=>new Promise(resolve=>setTimeout(resolve,5));
 test('official calls are limited to three read endpoints; never send uid, cookie or URL',async()=>{
  const h=harness();try{await h.cloud.sync('week');h.reply(async(_p,e)=>({accountKey:'opaque-A',body:e==='user_record'?{code:200,allData:rank.weekData}:{code:200,data:{listenTime:60000}}}));await h.cloud.sync('all');await h.cloud.reports();assert.deepEqual(h.calls.map(c=>[c.endpoint,c.params]),[['user_record',{type:1}],['user_record',{type:0}],['listen_data_total',{}],['listen_data_realtime_report',{type:'week'}],['listen_data_realtime_report',{type:'month'}]]);assert(!JSON.stringify(h.calls).includes('uid'));assert(!JSON.stringify(h.rpcCalls).includes('cookie'));assert.equal(h.store.get().config.accountKey,'opaque-A')}finally{h.cleanup()}
 });
-test('old Folium cloud service refuses requests without a private fallback',async()=>{const h=harness({minor:6});try{assert.deepEqual((await h.cloud.state()).ranks,{});await assert.rejects(()=>h.cloud.sync('week'),/Folium 1.7/);assert.equal(h.calls.length,0)}finally{h.cleanup()}});
+test('old Folium cloud service refuses requests without a private fallback',async()=>{const h=harness({major:1,minor:6});try{assert.deepEqual((await h.cloud.state()).ranks,{});await assert.rejects(()=>h.cloud.sync('week'),/Folium 1.7/);assert.equal(h.calls.length,0)}finally{h.cleanup()}});
+test('Folium 2.0/2.2 and Folium 1.7–1.10 hosts are accepted consistently',async()=>{
+ assert.equal(supportsFoliumCloud({major:1,minor:6}),false);
+ assert.equal(supportsFoliumCloud({major:1,minor:7}),true);
+ assert.equal(supportsFoliumCloud({major:1,minor:10}),true);
+ assert.equal(supportsFoliumCloud({major:2,minor:0}),true);
+ assert.equal(supportsFoliumCloud({major:2,minor:2}),true);
+ for(const [major,minor] of [[1,7],[1,10],[2,0],[2,2]] as const){
+  const h=harness({major,minor});try{await h.cloud.sync('week');assert.equal(h.store.get().ranks.week?.songs[0].plays,7)}finally{h.cleanup()}
+ }
+});
 test('missing account or platform surface fails safely without network',async()=>{const h=harness();try{delete (h.host as any).account;await assert.rejects(()=>h.cloud.connect(),/Folium 1.7/);assert.equal(h.calls.length,0)}finally{h.cleanup()}const k=harness();try{k.unsupported();await assert.rejects(()=>k.cloud.sync('week'),/不支持/);assert.equal(k.calls.length,0)}finally{k.cleanup()}});
 test('signed-out and unknown states never send anonymous requests',async()=>{for(const status of ['signed-out','unknown'] as const){const h=harness();try{h.setAccount(null,status);await assert.rejects(()=>h.cloud.sync('week'),/登录/);assert.equal(h.calls.length,0)}finally{h.cleanup()}}});
 test('response accountKey must match even without an account.changed event',async()=>{const h=harness();try{h.reply(async()=>({accountKey:'opaque-B',body:rank}));await assert.rejects(()=>h.cloud.sync('week'),/更改/);assert.deepEqual(h.store.get().ranks,{})}finally{h.cleanup()}});

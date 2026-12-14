@@ -7,15 +7,19 @@ type Handle = { unregister(): void };
 export interface Folium {
   account?:{getState(provider:string):import('./netease-host').AccountState|null};
   experimental?:Readonly<Record<string,unknown>>;
-  host: { folium: { major: number; minor: number } }; env: { context: string };
+  host: { folium: { major: number; minor: number }; folia?: string | null }; env: { context: string };
   theme:{resolveFontStack(theme:Theme):string};
   playback: { getState(): Playback; getQueue(options?: {limit?:number;offset?:number}): { kind: string;length:number;items:{song:Song}[] };enqueue(song:Song):boolean;playSong(song:Song):Promise<boolean>;playQueueItem?(index:number,expectedRef?:string):Promise<boolean> };
   events: { on(name: string, callback: (data: any) => void): () => void };
   every(ms: number, callback: () => void): () => void;
   rpc: { call<T = unknown>(name: string, ...args: unknown[]): Promise<T> };
   registries: { stageLayers:{register(def:{id:string;slot:string;mount(container:HTMLElement,ctx:PanelContext&{song:Song|null;getCoverUrl():string|null}):()=>void}):Handle};homeTabs: { register(def: { id: string; label: Record<string,string>; mount(container: HTMLElement, ctx: PanelContext): () => void }): Handle }; commands: { register(def: { id: string; label: Record<string,string>; run(): void }): Handle } };
-  ui: { openHomeTab(id: string): void; toast(message: string, options?: { type: string }): void };
+  ui: { openHomeTab(id: string): void; toast(message: string, options?: { type: string }): void; back?(): boolean };
   log: { error(message: string, details?: unknown): void };
+}
+export function supportsFoliumCloud(version: { major: number; minor: number } | null | undefined): boolean {
+  if (!version) return false;
+  return version.major > 1 || (version.major === 1 && version.minor >= 7);
 }
 export const rpcService = (f: Folium): ArchiveService => ({
   play:(keys,mode)=>playArchiveSongs(f.playback,keys,mode),

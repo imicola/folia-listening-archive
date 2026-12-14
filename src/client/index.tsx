@@ -7,14 +7,14 @@ import styles from './style.css';
 import acrylic from './acrylic.css';
 import dense from './dense.css';
 import refinements from './refinements.css';
-import { rpcService, type Folium, type PanelContext } from './host';
+import { rpcService, supportsFoliumCloud, type Folium, type PanelContext } from './host';
 import {createCoverObserver} from './cover-observer';
 import {createFoliaCloud} from './netease-host';
 import {playCloudSongs} from './cloud-playback';
 
 export default function activate(f: Folium) {
   if (f.env.context !== 'main') return;
-  if (f.host.folium.major !== 1 || f.host.folium.minor < 7) throw new Error('此版本听歌档案需要 Folium 1.7；旧稳定版请使用 v1.2.4。');
+  if (!supportsFoliumCloud(f.host?.folium)) throw new Error('此版本听歌档案需要 Folium 1.7 / Folium 2（Folia >=0.8.0）；旧稳定版请使用 v1.2.4 或 v1.3.3。');
   const service = rpcService(f), pending = new Map<string, Listen>();
   const connection=createFoliaCloud(f);
   const cloud={...connection,play:(songs:import('../core/netease').CloudSong[],selected:string)=>playCloudSongs(f.playback,songs,selected)};
@@ -52,7 +52,8 @@ export default function activate(f: Folium) {
       const style = document.createElement('style'); style.textContent = styles+acrylic+dense+refinements;
       const element = document.createElement('div'); element.className = 'archive-mount'; container.append(style, element);
       const root = createRoot(element); remembered = root;
-      const render = () => {const theme=ctx.getTheme();root.render(<App service={service} cloud={cloud} theme={{...theme,fontStack:f.theme.resolveFontStack(theme)}} />)};
+      const onBack = f.ui.back ? () => { f.ui.back?.(); } : undefined;
+      const render = () => {const theme=ctx.getTheme();root.render(<App service={service} cloud={cloud} theme={{...theme,fontStack:f.theme?.resolveFontStack?.(theme)}} onBack={onBack} />)};
       render(); const off = ctx.onChange(render);
       return () => { off(); root.unmount(); remembered = null; style.remove(); element.remove(); };
     },
